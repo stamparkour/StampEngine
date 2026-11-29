@@ -87,35 +87,25 @@ namespace stamp::task {
 
 		// puts full span
 		// bool success = co_await put_span(...);
-		coroutine<bool> put_span(const char* span, std::size_t size, bool auto_await = true) {
+		coroutine<bool> put_span(const char* span, std::size_t size) {
 			while (size > 0) {
 				std::size_t p = try_put_span(span, size);
 				size -= p;
 				span += p;
-				if (auto_await) {
-					if (!(co_await *this)) co_return false;
-				}
-				else {
-					if (!good()) co_return false;
-				}
+				if (!(co_await *this)) co_return false;
 			}
 			co_return true;
 		}
 		// gets full span
 		// std::size_t total_read_count = co_await get_span(...);
-		coroutine<std::size_t> get_span(char* span, std::size_t size, bool auto_await = true) {
+		coroutine<std::size_t> get_span(char* span, std::size_t size) {
 			std::size_t total_read = 0;
 			while (size > 0) {
 				std::size_t p = try_get_span(span, size);
 				size -= p;
 				span += p;
 				total_read += p;
-				if (auto_await) {
-					if (!(co_await *this)) co_return false;
-				}
-				else {
-					if (!good()) co_return false;
-				}
+				if (!(co_await *this)) co_return false;
 			}
 			co_return total_read;
 		}
