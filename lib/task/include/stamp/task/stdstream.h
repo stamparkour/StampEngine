@@ -25,7 +25,7 @@ namespace stamp::task {
 
 		co_std_stream_strand co_iostream_strand();
 	};
-	class co_std_stream_strand : co_stream_strand {
+	class co_std_stream_strand : public co_stream_strand {
 		co_std_stream* self;
 	public:
 		co_std_stream_strand(co_std_stream* self) : self(self) {}
