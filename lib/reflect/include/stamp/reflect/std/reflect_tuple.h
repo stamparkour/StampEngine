@@ -15,11 +15,13 @@ namespace stamp::reflect::desc {
 		static constexpr string_literal name = concat_cstring_v<"tuple<", comma_list_string_literals_v<traits::name_v<Arg>...>, ">">;
 		static constexpr string_literal basic_name = "tuple";
 		static constexpr string_literal full_name = concat_cstring_v<"std::tuple<", comma_list_string_literals_v<traits::full_name_v<Arg>...>, ">">;
-		
-		// TODO: generate getter/setters from args
-		static constexpr auto properties = std::tuple{
-			// reflect("first"_rf, &type::first)...
-		};
+		 
+		static constexpr auto functions = []<std::size_t... Is>(std::index_sequence<Is...>) -> auto {
+			return std::tuple{
+				reflect(tag::named_tag_t<integral_to_string_literal_v<std::size_t, Is>>{},+[](const type* self) -> decltype(std::get<Is>(*self)) { return std::get<Is>(*self); }/*, tag::ref_function_attrib_t{} */)...,
+				reflect(tag::named_tag_t<integral_to_string_literal_v<std::size_t, Is>>{},+[](type* self) -> decltype(std::get<Is>(*self)) { return std::get<Is>(*self); }/*, tag::ref_function_attrib_t{} */)...
+			};
+		}(std::make_index_sequence<std::tuple_size_v<type>>{});
 		
 		static constexpr auto constructors = std::tuple{
 			reflect_constructor<type, Arg...>()

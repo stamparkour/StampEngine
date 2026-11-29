@@ -11,6 +11,8 @@
 #include <cstddef>
 
 namespace stamp::reflect {
+	// use std::apply to invoke function with tuple
+
 	/**
 	* @brief runs a unary function on each element of the tuple.
 	* 

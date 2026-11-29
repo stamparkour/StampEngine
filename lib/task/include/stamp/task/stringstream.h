@@ -38,6 +38,9 @@ namespace stamp::task {
 		virtual bool do_bad() const {
 			return false;
 		}
+		virtual void do_clear() {
+
+		}
 
 		virtual std::size_t do_get_ppos() const {
 
@@ -65,7 +68,7 @@ namespace stamp::task {
 		virtual bool do_await_suspend(std::coroutine_handle<> h) {
 
 		}
-		virtual std::size_t do_await_resume() {
+		virtual bool do_await_resume() {
 
 		}
 	};

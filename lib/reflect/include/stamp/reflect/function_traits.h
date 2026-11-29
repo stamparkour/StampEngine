@@ -11,6 +11,7 @@ namespace stamp::reflect {
 	template<typename T> requires is_member_function_c<T>
 	struct function_traits<T> {
 		using class_type = typename member_function_traits<T>::class_type;
+		using class_pointer = typename member_function_traits<T>::class_pointer;
 		using return_type = typename member_function_traits<T>::return_type;
 		using ptr_type = typename member_function_traits<T>::ptr_type;
 		using arg_type = typename member_function_traits<T>::arg_type;
@@ -24,8 +25,9 @@ namespace stamp::reflect {
 	};
 
 	template<typename R, typename... Args>
-	struct function_traits<R(Args...)> {
+	struct function_traits<R(*)(Args...)> {
 		using class_type = void;
+		using class_pointer = void;
 		using return_type = R;
 		using ptr_type = R(*)(Args...);
 		using arg_type = std::tuple<Args...>;
@@ -38,8 +40,9 @@ namespace stamp::reflect {
 		using overload_tag_type = stamp::reflect::tag::none_overload_tag_t;
 	};
 	template<typename R, typename... Args>
-	struct function_traits<R(Args...) noexcept> {
+	struct function_traits<R(*)(Args...) noexcept> {
 		using class_type = void;
+		using arg_type = void;
 		using return_type = R;
 		using ptr_type = R(*)(Args...) noexcept;
 		using arg_type = std::tuple<Args...>;

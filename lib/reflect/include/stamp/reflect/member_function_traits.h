@@ -49,6 +49,7 @@ namespace stamp::reflect {
 	template<typename B, typename R, typename... Arg>
 	struct member_function_traits<R(B::*)(Arg...)> {
 		using class_type = B;
+		using class_pointer = B*;
 		using return_type = R;
 		using ptr_type = R(B::*)(Arg...);
 		using arg_type = std::tuple<Arg...>;
@@ -62,6 +63,7 @@ namespace stamp::reflect {
 	template<typename B, typename R, typename... Arg>
 	struct member_function_traits<R(B::*)(Arg...) const> {
 		using class_type = B;
+		using class_pointer = const B*;
 		using return_type = R;
 		using ptr_type = R(B::*)(Arg...) const;
 		using arg_type = std::tuple<Arg...>;
@@ -75,6 +77,7 @@ namespace stamp::reflect {
 	template<typename B, typename R, typename... Arg>
 	struct member_function_traits<R(B::*)(Arg...) noexcept> {
 		using class_type = B;
+		using class_pointer = B*;
 		using return_type = R;
 		using ptr_type = R(B::*)(Arg...) noexcept;
 		using arg_type = std::tuple<Arg...>;
@@ -101,6 +104,7 @@ namespace stamp::reflect {
 	template<typename B, typename R, typename... Arg>
 	struct member_function_traits<R(B::*)(Arg...)&> {
 		using class_type = B;
+		using class_pointer = B*;
 		using return_type = R;
 		using ptr_type = R(B::*)(Arg...)&;
 		using arg_type = std::tuple<Arg...>;
@@ -114,6 +118,7 @@ namespace stamp::reflect {
 	template<typename B, typename R, typename... Arg>
 	struct member_function_traits<R(B::*)(Arg...) const&> {
 		using class_type = B;
+		using class_pointer = const B*;
 		using return_type = R;
 		using ptr_type = R(B::*)(Arg...) const&;
 		using arg_type = std::tuple<Arg...>;
@@ -126,6 +131,7 @@ namespace stamp::reflect {
 	template<typename B, typename R, typename... Arg>
 	struct member_function_traits<R(B::*)(Arg...)&&> {
 		using class_type = B;
+		using class_pointer = const B*;
 		using return_type = R;
 		using ptr_type = R(B::*)(Arg...)&&;
 		using arg_type = std::tuple<Arg...>;
@@ -139,6 +145,7 @@ namespace stamp::reflect {
 	template<typename B, typename R, typename... Arg>
 	struct member_function_traits<R(B::*)(Arg...) const&&> {
 		using class_type = B;
+		using class_pointer = const B*;
 		using return_type = R;
 		using ptr_type = R(B::*)(Arg...) const&&;
 		using arg_type = std::tuple<Arg...>;

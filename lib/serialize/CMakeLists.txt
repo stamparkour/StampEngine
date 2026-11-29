@@ -16,7 +16,7 @@ set(STAMP_SERIALIZE_HEADERS
 # add the library
 add_library(stamp_serialize INTERFACE ${STAMP_SERIALIZE_SOURCES} ${STAMP_SERIALIZE_HEADERS})
 add_library(stamp::serialize ALIAS stamp_serialize)
-target_link_libraries(stamp_serialize INTERFACE stamp::reflect)
+target_link_libraries(stamp_serialize INTERFACE stamp::reflect stamp::task)
 target_compile_features(stamp_serialize INTERFACE cxx_std_20)
 
 

@@ -15,7 +15,7 @@
 
 namespace stamp::reflect {
 
-	// TODO: implement getter setter attrib/tag traits for functions to act as member properties
+	// TODO: implement getter setter refrence attrib/tag traits for functions to act as member properties
 
 	namespace tag {
 		struct generic_function_attrib_t {};
@@ -32,7 +32,8 @@ namespace stamp::reflect {
 
 	template<typename T, string_literal S, typename... Attr>
 	struct member_function_t {
-		using base_type = member_function_traits<T>::base_type;
+		using class_type = member_function_traits<T>::class_type;
+		using class_pointer = member_function_traits<T>::class_pointer;
 		using return_type = member_function_traits<T>::return_type;
 		using ptr_type = T;
 		using arg_type = member_function_traits<T>::arg_type;
@@ -59,6 +60,11 @@ namespace stamp::reflect {
 		}
 		const attrib_type& attributes() const noexcept {
 			return _attributes;
+		}
+
+		template<typename... Arg>
+		return_type invoke(class_pointer ptr, Arg&&... args) {
+			return std::invoke(member_ptr(), ptr, std::forward<Arg>(args)...);
 		}
 	};
 
@@ -151,6 +157,11 @@ namespace stamp::reflect {
 		}
 		const attrib_type& attributes() const noexcept {
 			return _attributes;
+		}
+
+		template<typename... Arg>
+		return_type invoke(Arg&&... args) {
+			return std::invoke(member_ptr(), std::forward<Arg>(args)...);
 		}
 	};
 
