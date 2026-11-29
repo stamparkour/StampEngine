@@ -40,6 +40,9 @@ namespace stamp::task {
 		virtual bool do_bad() const {
 			return self->stream->bad();
 		}
+		virtual bool do_good() const {
+			return self->stream->good();
+		}
 		virtual void do_clear() {
 			self->stream->clear();
 		}
