@@ -42,7 +42,7 @@ namespace stamp::reflect {
 	template<typename R, typename... Args>
 	struct function_traits<R(*)(Args...) noexcept> {
 		using class_type = void;
-		using arg_type = void;
+		using class_pointer = void;
 		using return_type = R;
 		using ptr_type = R(*)(Args...) noexcept;
 		using arg_type = std::tuple<Args...>;
