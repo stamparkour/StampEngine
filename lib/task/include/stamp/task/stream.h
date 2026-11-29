@@ -33,6 +33,7 @@ namespace stamp::task {
 		virtual bool do_eof() const = 0;
 		virtual bool do_fail() const = 0;
 		virtual bool do_bad() const = 0;
+		virtual bool do_good() const = 0;
 		virtual void do_clear() = 0;
 
 		virtual std::size_t do_get_ppos() const = 0;
@@ -70,7 +71,7 @@ namespace stamp::task {
 		bool eof() const { return do_eof(); }
 		bool fail() const { return do_fail(); }
 		bool bad() const { return do_bad(); }
-		bool good() const { return !(eof() || fail() || bad()); }
+		bool good() const { return do_good(); }
 		void clear() { do_clear(); }
 		explicit operator bool() const { return good(); }
 
@@ -86,25 +87,35 @@ namespace stamp::task {
 
 		// puts full span
 		// bool success = co_await put_span(...);
-		coroutine<bool> put_span(const char* span, std::size_t size) {
+		coroutine<bool> put_span(const char* span, std::size_t size, bool auto_await = true) {
 			while (size > 0) {
 				std::size_t p = try_put_span(span, size);
 				size -= p;
 				span += p;
-				if (!(co_await *this)) co_return false;
+				if (auto_await) {
+					if (!(co_await *this)) co_return false;
+				}
+				else {
+					if (!good()) co_return false;
+				}
 			}
 			co_return true;
 		}
 		// gets full span
 		// std::size_t total_read_count = co_await get_span(...);
-		coroutine<std::size_t> get_span(char* span, std::size_t size) {
+		coroutine<std::size_t> get_span(char* span, std::size_t size, bool auto_await = true) {
 			std::size_t total_read = 0;
 			while (size > 0) {
 				std::size_t p = try_get_span(span, size);
 				size -= p;
 				span += p;
 				total_read += p;
-				if (!(co_await *this)) break;
+				if (auto_await) {
+					if (!(co_await *this)) co_return false;
+				}
+				else {
+					if (!good()) co_return false;
+				}
 			}
 			co_return total_read;
 		}
