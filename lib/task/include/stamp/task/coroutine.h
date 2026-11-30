@@ -11,6 +11,7 @@
 #include <future>
 #include <stamp/task/atomic_lock_guard.h>
 #include <concepts>
+#include <iostream>
 
 // TODO: add template overload for custom coroutine allocators
 // TODO: make co_await coroutine<T> more performant by removing 'count' atomic and use node states.
@@ -221,6 +222,12 @@ namespace stamp::task {
 				if (state.compare_exchange_weak(expected, desired)) break;
 			}
 			while(!is_queue_empty()) queue_v.pop_all_except_unsafe(exception_v);
+			try {
+				std::rethrow_exception(exception_v);
+			}
+			catch (const std::exception& e) {
+				std::cout << e.what();
+			}
 			STAMP_BREAKPOINT();
 		}
 
