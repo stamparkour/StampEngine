@@ -222,13 +222,13 @@ namespace stamp::task {
 				if (state.compare_exchange_weak(expected, desired)) break;
 			}
 			while(!is_queue_empty()) queue_v.pop_all_except_unsafe(exception_v);
-			try {
-				std::rethrow_exception(exception_v);
-			}
-			catch (const std::exception& e) {
-				std::cout << e.what();
-			}
-			STAMP_BREAKPOINT();
+			//try {
+			//	std::rethrow_exception(exception_v);
+			//}
+			//catch (const std::exception& e) {
+			//	std::cout << e.what();
+			//}
+			//STAMP_BREAKPOINT();
 		}
 
 		bool is_queue_empty() {

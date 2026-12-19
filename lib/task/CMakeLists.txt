@@ -2,7 +2,7 @@ include(FetchContent)
 
 #source files
 set(STAMP_TASK_SOURCES
-)
+ "include/stamp/task/semaphore.h")
 set(STAMP_TASK_HEADERS
 	"include/stamp/task/coroutine.h"
 	"include/stamp/task/task_queue.h"

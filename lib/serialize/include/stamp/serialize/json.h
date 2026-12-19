@@ -4,26 +4,30 @@
 
 #include <stamp/reflect/reflect.h>
 #include <stamp/reflect/string_literal.h>
+#include <stamp/task/coroutine.h>  
+#include <stamp/task/stream.h>  
 #include <stamp/serialize/concepts.h>  
+#include <stamp/serialize/serialize_helpers.h>  
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <functional>
 #include <iterator>
 #include <charconv>
+#include <regex>
+#include <optional>
 
 // implemented:
 // - json_in
-//   - int, float
-//   - stamp::reflect obj
-//   - inserter_iterable
+//   - numerics
+//	 - std::string?
+//	 - bool
 // - json_out
-//   - integral, floating point
-//   - stamp::reflect obj
-//   - inserter_iterable 
-//   - inserter_json_pair_iterable 
+//   - numerics
+//	 - std::string?
 
 namespace stamp::serialize {
+
 	namespace detail {
 		inline bool is_whitespace_ascii(char c) {
 			switch (c) {
@@ -48,28 +52,9 @@ namespace stamp::serialize {
 				return false;
 			}
 		}
-	}
 
-	struct json_formatter {
-		char nested_str[8] = "";
-		char newline_str[8] = "";
-		char spacing_str[8] = "";
-		bool force_object_pairs = false; // forces std::pair to use object instead of key-value 
-		bool force_string_char_array = false; // forces std::string and other text iterables to use the char array format.
-	};
-
-	template<typename T>
-	struct json_serializer {
-		using type = T;
-		type* data;
-		const json_formatter* format;
-
-		json_serializer(type* data, const json_formatter* format) : data(data), format(format) {}
-	};
-
-	namespace detail {
 		template<typename IS>
-		inline void skip_whitespace(IS& is, const json_formatter*) {
+		inline void skip_whitespace(IS& is) {
 			char next_char;
 			while (true) {
 				next_char = (char)is.peek();
@@ -82,23 +67,23 @@ namespace stamp::serialize {
 		}
 
 		template<typename OS>
-		inline void print_newline(OS& os, const json_formatter* format) {
+		inline void print_newline(OS& os, const char* format) {
 			if (format == nullptr) return;
 			if (format->newline_str[0] != '\0')
-				os.write(format->newline_str, std::strlen(format->newline_str));
+				os.write(format->newline_str, std::strlen(format));
 		}
 		template<typename OS>
-		inline void print_spacing(OS& os, const json_formatter* format) {
+		inline void print_spacing(OS& os, const char* format) {
 			if (format == nullptr) return;
 			if (format->spacing_str[0] != '\0')
-				os.write(format->spacing_str, std::strlen(format->spacing_str));
+				os.write(format->spacing_str, std::strlen(format));
 		}
 		template<typename OS>
-		inline void print_nested(OS& os, const json_formatter* format, std::size_t call_depth) {
+		inline void print_nested(OS& os, const char* format, std::size_t call_depth) {
 			if (format == nullptr) return;
 			if (format->nested_str[0] != '\0')
 				for (std::size_t i = call_depth; i; --i)
-					os.write(format->nested_str, std::strlen(format->nested_str));
+					os.write(format->nested_str, std::strlen(format));
 		}
 
 		template<typename IS>
@@ -136,508 +121,174 @@ namespace stamp::serialize {
 			}
 		}
 
-		template<typename IS, array_iterable_c T>
-		inline void json_in_impl(IS& istream, const json_serializer<T>& serializer, char next_char) {
-			if (next_char == '[') {
-				istream.get(); // skip [
-				auto iter = std::begin(*serializer.data);
-				while (iter != std::end(*serializer.data)) {
-					auto& inserter = *iter;
-					detail::skip_whitespace(istream, serializer.format);
-					next_char = (char)istream.peek();
-					if (!istream) return; // should throw something
-					if (next_char == ']') {
-						istream.get(); // skip ]
-						break;
-					}
+		template<typename T> requires (std::is_integral_v<T> || std::is_floating_point_v<T>)
+			stamp::task::coroutine<void> json_serialize_impl(stamp::task::co_stream_strand& strand, const T& val) {
+			std::array<char, 64> str;
+			std::to_chars_result r = std::to_chars(str.begin(), str.end(), val);
+			if (r.ec != std::errc{}) throw serialize_error(std::string{} + "to_chars error: " + std::to_string((long)r.ec));
+			std::size_t length = r.ptr() - str.begin();
 
-					typename T::value_type instance;
-					auto j = json(instance, *serializer.format);
-					json_in(istream, j);
-					inserter = std::move(instance);
+			char* start = str.data();
+			co_await strand.put_span(str, length, false);
+		}
 
-					detail::skip_whitespace(istream, serializer.format);
-
-					next_char = (char)istream.peek();
-					if (!istream) return; // should throw something
-					if (next_char == ',') {
-						istream.get(); // skip ,
-					}
-					else if (next_char == ']') {
-						// ignore ]
-					}
-					else {
-						return; // should throw something
-					}
-
-					detail::skip_whitespace(istream, serializer.format);
-					++iter;
-				}
-			}
-			else if constexpr (array_json_pair_iterable_c<T>) {
-				if (next_char == '{') {
-					istream.get(); // skip {
-					auto iter = std::begin(*serializer.data);
-					while (iter != std::end(*serializer.data)) {
-						auto& inserter = *iter;
-						detail::skip_whitespace(istream, serializer.format);
-						next_char = (char)istream.peek();
-						if (!istream) return; // should throw something
-						if (next_char == '}') {
-							istream.get(); // skip ]
-							break;
-						}
-
-						typename T::value_type instance;
-						auto j1 = json(instance.first, *serializer.format);
-						json_in(istream, j1);
-
-						detail::skip_whitespace(istream, serializer.format);
-						next_char = (char)istream.peek();
-						if (!istream) return; // should throw something
-						if (next_char != ':') {
-							return; // should throw somthing
-						}
-						istream.get(); // skip :
-						detail::skip_whitespace(istream, serializer.format);
-
-						auto j2 = json(instance.second, *serializer.format);
-						json_in(istream, j2);
-						inserter = std::move(instance);
-
-						detail::skip_whitespace(istream, serializer.format);
-
-						next_char = (char)istream.peek();
-						if (!istream) return; // should throw something
-						if (next_char == ',') {
-							istream.get(); // skip ,
-						}
-						else if (next_char == '}') {
-							// ignore ]
-						}
-						else {
-							return; // should throw something
-						}
-
-						detail::skip_whitespace(istream, serializer.format);
-						++iter;
-					}
-				}
-				else {
-					return; // should throw something
-				}
+		stamp::task::coroutine<void> json_serialize_impl(stamp::task::co_stream_strand& strand, const std::string& val) {
+			co_await strand.put_span("\"", 1, false);
+			co_await strand.put_span(val.c_str(), val.size(), false); // TODO: do escape characters
+			co_await strand.put_span("\"", 1, false);
+		}
+		stamp::task::coroutine<void> json_serialize_impl(stamp::task::co_stream_strand& strand, bool val) {
+			if (val) {
+				co_await strand.put_span("true", 4, false);
 			}
 			else {
-				return; // should throw something
+				co_await strand.put_span("false", 5, false);
 			}
 		}
-		template<typename IS, inserter_iterable_c T>
-		inline void json_in_impl(IS& istream, const json_serializer<T>& serializer, char next_char) {
-			if (next_char == '[') {
-				istream.get(); // skip [
-				auto inserter = std::inserter(*serializer.data, serializer.data->end());
-				while (true) {
-					detail::skip_whitespace(istream, serializer.format);
-					next_char = (char)istream.peek();
-					if (!istream) return; // should throw something
-					if (next_char == ']') {
-						istream.get(); // skip ]
-						break;
-					}
-
-					typename T::value_type instance;
-					auto j = json(instance, *serializer.format);
-					json_in(istream, j);
-					inserter = std::move(instance);
-
-					detail::skip_whitespace(istream, serializer.format);
-
-					next_char = (char)istream.peek();
-					if (!istream) return; // should throw something
-					if (next_char == ',') {
-						istream.get(); // skip ,
-					}
-					else if (next_char == ']') {
-						// ignore ]
-					}
-					else {
-						return; // should throw something
-					}
-
-					detail::skip_whitespace(istream, serializer.format);
-				}
-			}
-			else if constexpr (inserter_json_pair_iterable_c<T>) {
-				if (next_char == '{') {
-					istream.get(); // skip {
-					auto inserter = std::inserter(*serializer.data, serializer.data->end());
-					while (true) {
-						detail::skip_whitespace(istream, serializer.format);
-						next_char = (char)istream.peek();
-						if (!istream) return; // should throw something
-						if (next_char == '}') {
-							istream.get(); // skip ]
-							break;
-						}
-
-						typename T::value_type instance;
-						auto j1 = json(instance.first, *serializer.format);
-						json_in(istream, j1);
-
-						detail::skip_whitespace(istream, serializer.format);
-						next_char = (char)istream.peek();
-						if (!istream) return; // should throw something
-						if (next_char != ':') {
-							return; // should throw somthing
-						}
-						istream.get(); // skip :
-						detail::skip_whitespace(istream, serializer.format);
-
-						auto j2 = json(instance.second, *serializer.format);
-						json_in(istream, j2);
-						inserter = std::move(instance);
-
-						detail::skip_whitespace(istream, serializer.format);
-
-						next_char = (char)istream.peek();
-						if (!istream) return; // should throw something
-						if (next_char == ',') {
-							istream.get(); // skip ,
-						}
-						else if (next_char == '}') {
-							// ignore ]
-						}
-						else {
-							return; // should throw something
-						}
-
-						detail::skip_whitespace(istream, serializer.format);
-					}
-				}
-				else {
-					return; // should throw something
-				}
+		template<typename T>
+		stamp::task::coroutine<void> json_serialize_impl(stamp::task::co_stream_strand& strand, const std::optional<T>& val) {
+			if (val) {
+				co_await json_serialize_impl(strand, val.value());
 			}
 			else {
-				return; // should throw something
+				co_await strand.put_span("null", 5, false);
 			}
 		}
-	}
+		template<typename T> requires std::is_integral_v<T>
+			stamp::task::coroutine<void> json_deserialize_impl(stamp::task::co_stream_strand& strand, T& val) {
+			static std::regex number_regex{"^[-+]?\d+$"};
+			static std::regex partial_number_regex{"^[-+]?\d*$"};
+			std::array<char, 64> str;
+			char* c = str.data();
+			while (true) {
+				// peek one and inc c
+				co_await strand.peek_span(c++, 1);
+				// if c is now end. throw
+				if (c == std::to_address(str.end())) throw serialize_error("buffer overflow");
+				// if strand not good, throw
+				if (!strand.good()) throw serialize_error("strand not good.");
+				// make null terminated
+				*c = 0;
 
-	template<typename T>
-	json_serializer<T> json(T& val) {
-		return {&val, nullptr};
-	}
-	template<typename T>
-	json_serializer<T> json(T& val, const json_formatter& format) {
-		return {&val, &format};
-	}
-
-	template<typename IS, typename T> requires std::integral<T> || std::floating_point<T>
-	inline void json_in(IS& istream, const json_serializer<T>& serializer) {
-		if (!istream) return; // should throw something (error before call)
-		static thread_local std::string txt;
-		txt.clear();
-
-		while (true) {
-			char next_char = (char)istream.peek();
-			if (!istream) return; // should throw something
-			if (detail::is_json_delim_ascii(next_char) || detail::is_whitespace_ascii(next_char)) {
-				break;
-			}
-
-			txt += next_char;
-			istream.get(); // go to next char
-		}
-
-		std::from_chars(txt.data(), txt.data() + txt.size(), *serializer.data);
-
-		detail::skip_whitespace(istream, serializer.format);
-	}
-
-	template<typename IS>
-	inline void json_in(IS & istream, const json_serializer<bool>& serializer) {
-		if (!istream) return; // should throw something (error before call)
-		detail::skip_whitespace(istream, serializer.format);
-
-		static thread_local std::string txt;
-		txt.clear();
-
-		while (true) {
-			char next_char = (char)istream.peek();
-			if (!istream) return; // should throw something
-			if (detail::is_json_delim_ascii(next_char) || detail::is_whitespace_ascii(next_char)) {
-				break;
-			}
-
-			txt += next_char;
-			istream.get(); // go to next char
-		}
-
-		if (txt == "true") {
-			(*serializer.data) = true;
-		}
-		else if (txt == "false") {
-			(*serializer.data) = false;
-		}
-		else {
-			return; // do some exception
-		}
-
-		detail::skip_whitespace(istream, serializer.format);
-	}
-
-	template<typename IS>
-	inline void json_in(IS& istream, const json_serializer<std::string>& serializer) {
-		if (!istream) return; // should throw something (error before call)
-		detail::skip_whitespace(istream, serializer.format);
-
-		static thread_local std::string txt;
-		txt.clear();
-
-		char next_char = (char)istream.peek();
-		if (!istream) return; // should throw something
-		if (next_char != '"') return; // should throw something
-		istream.get(); // go to next char
-
-		while (true) {
-			next_char = (char)istream.peek();
-			if (!istream) return; // should throw something
-			if (next_char == '"') {
-				istream.get(); // go to next char
-				break;
-			}
-			else if (next_char == '\\') {
-				istream.get(); // skip backslash 
-				if (!istream) return; // should throw something
-				next_char = detail::escape_to_char(istream); 
-			}
-
-			txt += next_char;
-			istream.get(); // go to next char
-		}
-
-		(*serializer.data) = std::move(txt);
-
-		detail::skip_whitespace(istream, serializer.format);
-	}
-
-	// iterable. specify with pair iterator to allow for generic dictionaries. std::back_inserter
-
-	template<typename IS, array_iterable_c T>
-	inline void json_in(IS& istream, const json_serializer<T>& serializer) {
-		if (!istream) return; // should throw something (error before call)
-		detail::skip_whitespace(istream, serializer.format);
-
-		char next_char;
-		while (true) {
-			next_char = (char)istream.peek();
-			if (!istream) return; // should throw something
-			if (detail::is_json_delim_ascii(next_char)) {
-				break;
-			}
-			istream.get(); // go to next char
-		}
-
-		// the next character is a json delim character
-
-		detail::json_in_impl(istream, serializer, next_char);
-	}
-
-
-
-	template<typename IS, typename T>
-	inline void json_in(IS& istream, const json_serializer<T>& serializer) {
-		static_assert(stamp::reflect::reflect_traits_usertype_c<T>);
-		using namespace stamp::reflect;
-
-		static std::unordered_map<stamp::reflect::hash_fnv1a, std::function<void(IS&, const json_serializer<T>&)>> member_map = []() {
-			std::unordered_map<stamp::reflect::hash_fnv1a, std::function<void(IS&, const json_serializer<T>&)>> ret;
-			for_each_reflect_member_properties<T>([&]<typename Prop>(const Prop & property) {
-				using ptr_type = typename Prop::ptr_type;
-				using value_type = typename Prop::value_type;
-				using class_type = typename Prop::class_type; // same as T
-
-				std::string_view name = property.name();
-				stamp::reflect::hash_fnv1a key;
-				key << name; 
-				ret.emplace(key, [property](IS& istream, const json_serializer<T>& val) {
-					class_type* target = val.data;
-					ptr_type ptr = property.member_ptr();
-
-					auto j = json(target->*ptr, *val.format);
-					json_in(istream, j);
-				});
-			});
-
-			return ret;
-		}();
-
-		typename IS::char_type next_char; // only for debugging purposes
-
-		// {
-		if (!istream) return; // should throw something (error before read)
-		detail::skip_whitespace(istream, serializer.format);
-
-		next_char = (char)istream.get();
-		if (!istream) return; // should throw something
-		if (next_char != '{') return;
-
-		while (true) {
-			next_char = (char)istream.get();
-			if (!istream) return; // should throw something
-			if (next_char == '}') break;
-			if (next_char == '"') {
-				stamp::reflect::hash_fnv1a hash;
-				//retrieve hash
-				while (true) {
-					next_char = (char)istream.get();
-					if (!istream) return; // should throw something
-					if (next_char == '"') {
-						break;
-					}
-					hash << next_char;
+				// if is number, move forward one character.
+				if (std::regex_match(str.data(), partial_number_regex) {
+					co_await strand.get_span(nullptr, 1);
 				}
-				// go to value body
-				while (true) {
-					next_char = (char)istream.get();
-					if (!istream) return; // should throw something
-					if (next_char == ':') {
-						break;
-					}
-				}
-				// skip whitespace
-
-				detail::skip_whitespace(istream, serializer.format);
-
-				if (auto iter = member_map.find(hash); iter != member_map.end()) {
-					iter->second(istream, serializer);
+				// else, undo last char and break
+				else {
+					--c;
+					*c = 0;
+					break;
 				}
 			}
-		}
-	}
-
-	template<typename OS, typename T>
-	inline void json_out(OS& ostream, const json_serializer<T>& serializer, std::size_t call_depth = 0) {
-		static_assert(stamp::reflect::reflect_traits_usertype_c<T>);
-
-		// already pre-indented
-		const char left_bracket[] = "{";
-		ostream.write(left_bracket, sizeof(left_bracket) - 1);
-
-		using namespace stamp::reflect;
-		bool first = true;
-		for_each_reflect_member_properties<T>([&]<typename P>(const P & property) {
-			using value_type = typename P::value_type;
-
-			if (!first) {
-				const char comma[] = ",";
-				ostream.write(comma, sizeof(comma) - 1);
+			// c should point to the null terminated char
+			std::size_t len = c - str.data();
+			if (len == 0) {
+				throw serialize_error("failed to parse number. no characters matched");
 			}
+			if (!std::regex_match(str.data(), number_regex) {
+				throw serialize_error("failed to parse number. token is invalid");
+			}
+			// str is guaranteed to be an integer
 
-			detail::print_newline(ostream, serializer.format);
-			detail::print_nested(ostream, serializer.format, call_depth + 1);
+			// TODO: add custom int parser
+			std::to_chars_result r = std::from_chars(str.begin(), str.end(), val);
+		}
+		template<typename T> requires std::is_floating_point_v<T>
+		stamp::task::coroutine<void> json_deserialize_impl(stamp::task::co_stream_strand& strand, T& val) {
+			static std::regex number_regex{"[-+]?\d+(\\.\\d+)?([eE][-+]?\\d+)?"};
+			static std::regex partial_number_regex{"[-+\\d]?\d*(\\.\\d*)?([eE][-+]?\\d*)?"};
+			std::array<char, 64> str;
+			char* c = str.data();
+			while (true) {
+				// peek one and inc c
+				co_await strand.peek_span(c++, 1);
+				// if c is now end. throw
+				if (c == std::to_address(str.end())) throw serialize_error("buffer overflow");
+				// if strand not good, throw
+				if (!strand.good()) throw serialize_error("strand not good.");
+				// make null terminated
+				*c = 0;
 
-			auto output_text = stamp::reflect::concat_cstring_v<"\"", property.name(), "\":">;
-			ostream.write(output_text.data(), output_text.size());
-			detail::print_spacing(ostream, serializer.format);
-
-			auto& val = (serializer.data->*property.member_ptr());
-			auto obs = json(val, *serializer.format); // , serializer.pointer_tracker);
-			json_out(ostream, obs, call_depth+1);
-
-			first = false;
-		});
-		detail::print_newline(ostream, serializer.format);
-		detail::print_nested(ostream, serializer.format, call_depth);
-		const char right_bracket[] = "}";
-		ostream.write(right_bracket, sizeof(right_bracket) - 1);
-	}
-	template<typename OS, std::integral T>
-	inline void json_out(OS& ostream, const json_serializer<T>& serializer, std::size_t call_depth = 0) {
-		// change to use ostream.write with a buffered to_chars
-		char buffer[64]; // 128b uses 40 digits.
-		auto result = std::to_chars(std::begin(buffer), std::end(buffer), *serializer.data);
-		ostream.write(buffer, result.ptr - buffer);
-	}
-	template<typename OS, std::floating_point T>
-	inline void json_out(OS& ostream, const json_serializer<T>& serializer, std::size_t call_depth = 0) {
-		char buffer[64]; // 64b uses 25 digits.
-		auto result = std::to_chars(std::begin(buffer), std::end(buffer), *serializer.data);
-		ostream.write(buffer, result.ptr - buffer);
-	}
-	template<typename OS>
-	inline void json_out(OS& ostream, const json_serializer<std::string>& serializer, std::size_t call_depth = 0) {
-		ostream.put('"');
-		ostream.write(serializer.data->data(), serializer.data->size());
-		ostream.put('"');
-	}
-	template<typename OS>
-	inline void json_out(OS& ostream, const json_serializer<std::string_view>& serializer, std::size_t call_depth = 0) {
-		ostream.put('"');
-		ostream.write(serializer.data->data(), serializer.data->size());
-		ostream.put('"');
-	}
-	template<typename OS, array_iterable_c T>
-	inline void json_out(OS& ostream, const json_serializer<T>& serializer, std::size_t call_depth = 0) {
-		if constexpr (array_json_pair_iterable_c<T>) {
-			if (serializer.format->force_object_pairs) {
-				// already pre-indented
-				ostream.put('{');
-				int index = 0;
-				for (const auto& v : *serializer.data) {
-					if (index != 0) ostream.put(',');
-					detail::print_newline(ostream, serializer.format);
-					detail::print_nested(ostream, serializer.format, call_depth + 1);
-
-					ostream.put('"');
-					ostream.write(v.first.data(), v.first.size());
-					const char arr1[] = "\":";
-					ostream.write(arr1, sizeof(arr1) - 1);
-					detail::print_spacing(ostream, serializer.format);
-
-					auto j2 = json(v.second, *serializer.format);
-					json_out(ostream, j2, call_depth + 1);
-
-					index++;
+				// if is number, move forward one character.
+				if (std::regex_match(str.data(), partial_number_regex) {
+					co_await strand.get_span(nullptr, 1);
 				}
-				detail::print_newline(ostream, serializer.format);
-				detail::print_nested(ostream, serializer.format, call_depth);
-				ostream.put('}');
-
-				return;
+				// else, undo last char and break
+				else {
+					--c;
+					*c = 0;
+					break;
+				}
 			}
+			// c should point to the null terminated char
+			std::size_t len = c - str.data();
+			if (len == 0) {
+				throw serialize_error("failed to parse string. no characters matched");
+			}
+			if (!std::regex_match(str.data(), number_regex) {
+				throw serialize_error("failed to parse string. token is invalid");
+			}
+			// str is guaranteed to be a json number
+
+			// TODO: add custom int parser
+			std::to_chars_result r = std::from_chars(str.begin(), str.end(), val);
 		}
 
-		ostream.put('[');
-		int index = 0;
-		for (const auto& v : *serializer.data) {
-			if (index != 0) ostream.put(',');
-			detail::print_newline(ostream, serializer.format);
-			detail::print_nested(ostream, serializer.format, call_depth + 1);
-			auto j = json(v, *serializer.format);
-			json_out(ostream, j, call_depth + 1);
-			index++;
+		stamp::task::coroutine<void> json_deserialize_impl(stamp::task::co_stream_strand& strand, ::std::string& val) {
+			static std::regex regex{"^\"(\\\\.|[^\\\\\\r\\n\"])*\"$"};
+			static std::regex partial_regex{"^\"(\\\\.|[^\\\\\\r\\n\"])*\\\\?\"?$"};
+			std::array<char, 64> str;
+			char* c = str.data();
+			while (true) {
+				// peek one and inc c
+				co_await strand.peek_span(c++, 1);
+				// if c is now end. throw
+				if (c == std::to_address(str.end())) throw serialize_error("buffer overflow");
+				// if strand not good, throw
+				if (!strand.good()) throw serialize_error("strand not good.");
+				// make null terminated
+				*c = 0;
+
+				// if is number, move forward one character.
+				if (std::regex_match(str.data(), partial_regex)) {
+					co_await strand.get_span(nullptr, 1);
+				}
+				// else, undo last char and break
+				else {
+					--c;
+					*c = 0;
+					break;
+				}
+			}
+			// c should point to the null terminated char
+			std::size_t len = c - str.data();
+			if (len == 0) {
+				throw serialize_error("failed to parse number. no characters matched");
+			}
+			if (!std::regex_match(str.data(), regex)) {
+				throw serialize_error("failed to parse number. token is invalid");
+			}
+			// str is guaranteed to be a json string
+
+			// TODO: add custom string parser
 		}
-		detail::print_newline(ostream, serializer.format);
-		detail::print_nested(ostream, serializer.format, call_depth);
-		ostream.put(']');
-	}
-	template<typename OS, typename T>
-	inline void json_out(OS& ostream, const json_serializer<T const>& serializer, std::size_t call_depth = 0) {
-		json_out(ostream, reinterpret_cast<const json_serializer<T>&>(serializer), call_depth);
 	}
 
-	template<typename OS, typename T>
-	inline OS& operator <<(OS& ostream, const json_serializer<T>& serializer) {
-		json_out(ostream, serializer);
-		return ostream;
-	}
-	template<typename IS, typename T>
-	inline IS& operator >>(IS& istream, const json_serializer<T>& serializer) {
-		json_in(istream, serializer);
-		return istream;
-	}
+	class json {
+	public:
+		json() {
+			
+		}
+		template<typename T>
+		stamp::task::coroutine<void> serialize(stamp::task::co_stream_strand& strand, T&& target) {
+			co_await detail::json_serialize_impl(strand, std::forward<T>(target));
+		}
+		template<typename T>
+		stamp::task::coroutine<void> deserialize(stamp::task::co_stream_strand& strand, T&& target) {
+			co_await detail::json_deserialize_impl(strand, std::forward<T>(target));
+		}
+	};
 }
 
 #endif // STAMP_SERIALIZE_JSON_H

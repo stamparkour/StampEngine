@@ -23,32 +23,18 @@ namespace stamp::task {
 
 		co_string_stream_strand co_iostream_strand();
 	};
-	class co_string_stream_strand : co_stream_strand {
+	class co_string_stream_strand : public co_stream_strand {
 		co_string_stream* self;
 	public:
 		co_string_stream_strand(co_string_stream* self) : self(self) {}
 		virtual ~co_string_stream_strand() {}
+		co_string_stream_strand(const co_string_stream_strand&) = delete;
+		co_string_stream_strand(co_string_stream_strand&&) = delete;
+		co_string_stream_strand& operator =(const co_string_stream_strand&) = delete;
+		co_string_stream_strand& operator =(co_string_stream_strand&&) = delete;
 	protected:
-		virtual bool do_eof() const {
 
-		}
-		virtual bool do_fail() const {
-
-		}
-		virtual bool do_bad() const {
-			return false;
-		}
-		virtual void do_clear() {
-
-		}
-
-		virtual std::size_t do_get_ppos() const {
-
-		}
 		virtual void do_set_ppos(std::size_t pos, co_stream_strand::seekdir) {
-
-		}
-		virtual std::size_t do_get_gpos() const {
 
 		}
 		virtual void do_set_gpos(std::size_t pos, co_stream_strand::seekdir) {
@@ -59,6 +45,9 @@ namespace stamp::task {
 
 		}
 		virtual std::size_t do_try_get_span(char* span, std::size_t size) {
+
+		}
+		virtual std::size_t do_try_peek_span(char* span, std::size_t size) {
 
 		}
 

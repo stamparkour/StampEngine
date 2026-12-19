@@ -6,48 +6,7 @@
 #include <coroutine>
 
 namespace stamp::serialize {
-	template<typename T>
-	concept istream_c =
-		requires {
-			typename T::char_type;
-			typename T::int_type;
-		} &&
-		requires(T& v, T::char_type* buffer, std::streamsize size) {
-			v.read(buffer, size);
-			{ v.peek() } -> std::same_as<typename T::int_type>;
-			{ v.get() } -> std::same_as<typename T::int_type>;
-			{ static_cast<bool>(v) } -> std::same_as<bool>;
-			{ !v } -> std::same_as<bool>;
-		};
-
-	//template<typename T>
-	//concept awaitable_istream_c =
-	//	istream_c<T> &&
-	//	requires(T & v, T::char_type * buffer, std::streamsize size) {
-	//		{ v.read(buffer, size) } -> awaitable_c;
-	//		{ v.peek() } -> awaitable_c;
-	//		{ v.get() } -> awaitable_c;
-	//	};
-
-	template<typename T>
-	concept ostream_c =
-		requires {
-			typename T::char_type;
-		} &&
-			requires(T& v, typename T::char_type* buffer, std::streamsize size, typename T::char_type next_char) {
-			v.write(buffer, size);
-			v.put(next_char);
-			{ static_cast<bool>(v) } -> std::same_as<bool>;
-			{ !v } -> std::same_as<bool>;
-		};
-
-	//template<typename T>
-	//concept awaitable_ostream_c =
-	//	ostream_c<T> &&
-	//	requires(T& v, typename T::char_type * buffer, std::streamsize size, typename T::char_type next_char) {
-	//		{ v.write(buffer, size) } -> awaitable_c;
-	//		{ v.put(next_char) } -> awaitable_c;
-	//	};
+	
 
 	template<typename T>
 	concept json_key_c = std::convertible_to<std::string, T>;

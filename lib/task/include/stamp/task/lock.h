@@ -146,6 +146,14 @@ namespace stamp::task {
 		std::atomic<node_t*> back;
 		static_assert(std::atomic<node_t*>::is_always_lock_free, "node_t* should be lock free");
 	public:
+		co_lock() = default;
+
+		// no move, because awaiters point towards instance
+		co_lock(const co_lock&) = delete;
+		co_lock(co_lock&&) = delete;
+		co_lock& operator =(const co_lock&) = delete;
+		co_lock& operator =(co_lock&&) = delete;
+
 		auto lock() {
 			return lock_t{this};
 		}
