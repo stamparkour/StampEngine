@@ -101,12 +101,12 @@ coroutine<void> co_lock_test(co_lock* lock_v, std::atomic_int* counter) {
 	using namespace std::chrono_literals;
 	auto& tp = *thread_pool::current_threadpool();
 	for (int i = 0; i < 10; i++) {
-		auto l = co_await lock_v->lock();
-		for (int k = 0; k < 50; k++) {
-			benchmark::DoNotOptimize(k);
+		{
+			auto l = co_await lock_v->lock();
+			for (int k = 0; k < 50; k++) {
+				benchmark::DoNotOptimize(k);
+			}
 		}
-		l.unlock();
-		co_await l;
 		co_await tp;
 	}
 
@@ -137,6 +137,48 @@ static void CoLockTest(benchmark::State& state) {
 	pool.kill();
 }
 BENCHMARK(CoLockTest)->Range(8, 8192)->MinTime(2.0);
+
+
+coroutine<void> co_mutex_test(co_mutex* lock_v, std::atomic_int* counter) {
+	using namespace std::chrono_literals;
+	auto& tp = *thread_pool::current_threadpool();
+	for (int i = 0; i < 10; i++) {
+		co_await lock_v->lock();
+		for (int k = 0; k < 50; k++) {
+			benchmark::DoNotOptimize(k);
+		}
+		co_await lock_v->unlock();
+		co_await tp;
+	}
+
+	counter->fetch_add(1);
+}
+
+static void CoMutexTest(benchmark::State& state) {
+	int loop_count = state.range(0);
+
+	thread_pool pool{4};
+	std::atomic_int count{0};
+	co_mutex lock_v{};
+	for (auto _ : state) {
+		count.store(0);
+
+		for (int i = 0; i < loop_count; i++) {
+			pool.queue().emplace(co_mutex_test, &lock_v, &count);
+		}
+
+		int tmp;
+		while ((tmp = count.load()) != loop_count) {
+			STAMP_CPU_PAUSE();
+		}
+		if (pool.queue().size_aprox() > 0) {
+			STAMP_BREAKPOINT();
+		}
+	}
+	pool.kill();
+}
+// stack overflow above 4096 range.
+BENCHMARK(CoMutexTest)->Range(8, 4096)->MinTime(2.0);
 
 
 coroutine<void> one_thread_test(std::atomic_int* counter) {

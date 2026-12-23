@@ -88,6 +88,130 @@ coroutine<void> increment_and_co_lock_coroutine(std::atomic_int* target, co_lock
 
 	co_return;
 }
+coroutine<void> increment_and_semaphore_coroutine(std::atomic_int* target, co_binary_semaphore* semaphore, co_lock_state_t* state) {
+	using namespace std::chrono_literals;
+
+	std::this_thread::sleep_for(2ms);
+
+	{
+		co_await semaphore->acquire();
+
+		int ac = state->access_count.fetch_add(1) + 1;
+		int mac = state->max_access_count.load();
+
+		if (ac > mac) {
+			state->max_access_count.compare_exchange_strong(mac, ac);
+		}
+
+		std::this_thread::sleep_for(3ms);
+
+		state->access_count.fetch_sub(1);
+
+		co_await semaphore->release();
+	}
+
+	co_await *thread_pool::current_threadpool();
+
+	target->fetch_add(1);
+	target->notify_all();
+
+	co_return;
+}
+coroutine<void> acquire_semaphore_then_return(co_semaphore<>* semaphore) {
+	co_await semaphore->acquire();
+	co_return;
+}
+coroutine<bool> try_acquire_semaphore_then_return(co_semaphore<>* semaphore) {
+	bool v = co_await semaphore->try_acquire();
+	co_return v;
+}
+coroutine<void> release_semaphore_then_return(co_semaphore<>* semaphore) {
+	co_await semaphore->release();
+	co_return;
+}
+coroutine<void> do_mutex(co_mutex* lock) {
+	co_await lock->lock();
+	co_await lock->unlock();
+	co_return;
+}
+coroutine<void> do_try_mutex(co_mutex* lock) {
+	if (co_await lock->try_lock()) {
+		co_await lock->unlock();
+	}
+
+	co_return;
+}
+
+struct mutex_test_state_t {
+	std::atomic_int access_count = 0;
+	std::atomic_int max_access_count = 0;
+	std::atomic_int completed_count = 0;
+};
+
+void update_max(std::atomic_int& target, int value) {
+	int current = target.load();
+	while (current < value && !target.compare_exchange_weak(current, value)) {}
+}
+
+coroutine<void> co_mutex_test_coroutine(co_mutex* mutex, mutex_test_state_t* state) {
+	using namespace std::chrono_literals;
+
+	co_await mutex->lock();
+	int access_count = state->access_count.fetch_add(1) + 1;
+	update_max(state->max_access_count, access_count);
+	std::this_thread::sleep_for(2ms);
+	state->access_count.fetch_sub(1);
+	co_await mutex->unlock();
+
+	state->completed_count.fetch_add(1);
+	state->completed_count.notify_all();
+	co_return;
+}
+
+struct shared_mutex_test_state_t {
+	std::atomic_int reader_count = 0;
+	std::atomic_int max_reader_count = 0;
+	std::atomic_int writer_count = 0;
+	std::atomic_int max_writer_count = 0;
+	std::atomic_int violation_count = 0;
+	std::atomic_int completed_count = 0;
+};
+
+coroutine<void> co_shared_mutex_reader_coroutine(co_shared_mutex* mutex, shared_mutex_test_state_t* state) {
+	using namespace std::chrono_literals;
+
+	co_await mutex->lock_shared();
+	int reader_count = state->reader_count.fetch_add(1) + 1;
+	update_max(state->max_reader_count, reader_count);
+	if (state->writer_count.load() != 0) {
+		state->violation_count.fetch_add(1);
+	}
+	std::this_thread::sleep_for(2ms);
+	state->reader_count.fetch_sub(1);
+	co_await mutex->unlock_shared();
+
+	state->completed_count.fetch_add(1);
+	state->completed_count.notify_all();
+	co_return;
+}
+
+coroutine<void> co_shared_mutex_writer_coroutine(co_shared_mutex* mutex, shared_mutex_test_state_t* state) {
+	using namespace std::chrono_literals;
+
+	co_await mutex->lock();
+	int writer_count = state->writer_count.fetch_add(1) + 1;
+	update_max(state->max_writer_count, writer_count);
+	if (state->reader_count.load() != 0 || writer_count != 1) {
+		state->violation_count.fetch_add(1);
+	}
+	std::this_thread::sleep_for(2ms);
+	state->writer_count.fetch_sub(1);
+	co_await mutex->unlock();
+
+	state->completed_count.fetch_add(1);
+	state->completed_count.notify_all();
+	co_return;
+}
 
 
 TEST(Coroutine, Invokation) {
@@ -339,40 +463,75 @@ TEST(Coroutine, CoLock) {
 	pool.kill();
 }
 
-/*TEST(CoSharedLock, ParallelRead) {
+TEST(Coroutine, BlockSemaphore) {
+	co_semaphore<> semaphore_v{0};
+	coroutine<void> coroutine_v = acquire_semaphore_then_return(&semaphore_v);
+
+	coroutine_v.resume();
+
+	EXPECT_EQ(coroutine_v.done(), false);
+}
+TEST(Coroutine, NonBlockedSemaphore) {
+	co_semaphore<> semaphore_v{1};
+	coroutine<void> coroutine1_v = acquire_semaphore_then_return(&semaphore_v);
+	coroutine<void> coroutine2_v = acquire_semaphore_then_return(&semaphore_v);
+
+	coroutine1_v.resume();
+	coroutine2_v.resume();
+
+	EXPECT_EQ(coroutine1_v.done(), true);
+	EXPECT_EQ(coroutine2_v.done(), false);
+}
+TEST(Coroutine, MultiSemaphore) {
+	co_semaphore<> semaphore_v{2};
+	coroutine<void> coroutine1_v = acquire_semaphore_then_return(&semaphore_v);
+	coroutine<void> coroutine2_v = acquire_semaphore_then_return(&semaphore_v);
+	coroutine<void> coroutine3_v = acquire_semaphore_then_return(&semaphore_v);
+
+	coroutine1_v.resume();
+	coroutine2_v.resume();
+	coroutine3_v.resume();
+
+	EXPECT_EQ(coroutine1_v.done(), true);
+	EXPECT_EQ(coroutine2_v.done(), true);
+	EXPECT_EQ(coroutine3_v.done(), false);
+}
+TEST(Coroutine, ReleaseSemaphore) {
+	co_semaphore<> semaphore_v{0};
+	coroutine<void> coroutine1_v = release_semaphore_then_return(&semaphore_v);
+	coroutine<void> coroutine2_v = acquire_semaphore_then_return(&semaphore_v);
+
+	coroutine1_v.resume();
+	coroutine2_v.resume();
+
+	EXPECT_EQ(coroutine1_v.done(), true);
+	EXPECT_EQ(coroutine2_v.done(), true);
+}
+TEST(Coroutine, TryAcquireSemaphore) {
+	co_semaphore<> semaphore_v{1};
+	coroutine<bool> coroutine1_v = try_acquire_semaphore_then_return(&semaphore_v);
+	coroutine<bool> coroutine2_v = try_acquire_semaphore_then_return(&semaphore_v);
+
+	coroutine1_v.resume();
+	coroutine2_v.resume();
+
+	EXPECT_EQ(coroutine1_v.done(), true);
+	EXPECT_EQ(coroutine2_v.done(), true);
+	EXPECT_EQ(coroutine1_v.result(), true);
+	EXPECT_EQ(coroutine2_v.result(), false);
+}
+
+TEST(Coroutine, Semaphore) {
 	constexpr int target_count = 100;
 
 	thread_pool pool{8};
 
 	std::atomic_int value = 0;
-	co_lock_shared lock_v{};
+	co_binary_semaphore mutex{1};
 	co_lock_state_t state{};
 
 	for (int i = 0; i < target_count; i++) {
-		pool.queue().emplace(increment_and_co_shared_lock_read_coroutine, &value, &lock_v, &state);
-	}
-
-	int t;
-	while ((t = value.load()) < target_count) {
-		value.wait(t);
-	}
-
-	EXPECT_EQ(state.shared_access_count.load(), 0);
-	EXPECT_GT(state.max_shared_access_count.load(), 1);
-
-	pool.kill();
-}*/
-/*TEST(CoSharedLock, Write) {
-	constexpr int target_count = 100;
-
-	thread_pool pool{8};
-
-	std::atomic_int value = 0;
-	co_lock_shared lock_v{};
-	co_lock_state_t state{};
-
-	for (int i = 0; i < target_count; i++) {
-		pool.queue().emplace_detached(increment_and_co_shared_lock_write_coroutine, &value, &lock_v, &state);
+		pool.queue().emplace(increment_and_semaphore_coroutine, &value, &mutex, &state);
 	}
 
 	int t;
@@ -384,34 +543,94 @@ TEST(Coroutine, CoLock) {
 	EXPECT_EQ(state.max_access_count.load(), 1);
 
 	pool.kill();
-}*/
-/*TEST(CoSharedLock, ReadWrite) {
+}
+
+TEST(Coroutine, Mutex) {
+	co_mutex mutex{};
+	coroutine<void> coroutine1_v = do_mutex(&mutex);
+	coroutine<void> coroutine2_v = do_mutex(&mutex);
+
+	coroutine1_v.resume();
+	coroutine2_v.resume();
+
+	EXPECT_EQ(coroutine1_v.done(), true);
+	EXPECT_EQ(coroutine2_v.done(), true);
+}
+
+TEST(Coroutine, MutexThreadPool) {
 	constexpr int target_count = 100;
 
 	thread_pool pool{8};
 
-	std::atomic_int value = 0;
-	co_lock_shared lock_v{};
-	co_lock_state_t state{};
+	co_mutex mutex{};
+	mutex_test_state_t state{};
+
+	for (int i = 0; i < target_count; i++) {
+		pool.queue().emplace(co_mutex_test_coroutine, &mutex, &state);
+	}
+
+	int completed_count;
+	while ((completed_count = state.completed_count.load()) < target_count) {
+		state.completed_count.wait(completed_count);
+	}
+
+	EXPECT_EQ(state.access_count.load(), 0);
+	EXPECT_EQ(state.max_access_count.load(), 1);
+
+	pool.kill();
+}
+
+TEST(Coroutine, SharedMutexReaders) {
+	constexpr int target_count = 100;
+
+	thread_pool pool{8};
+
+	co_shared_mutex mutex{};
+	shared_mutex_test_state_t state{};
+
+	for (int i = 0; i < target_count; i++) {
+		pool.queue().emplace(co_shared_mutex_reader_coroutine, &mutex, &state);
+	}
+
+	int completed_count;
+	while ((completed_count = state.completed_count.load()) < target_count) {
+		state.completed_count.wait(completed_count);
+	}
+
+	EXPECT_EQ(state.reader_count.load(), 0);
+	EXPECT_GT(state.max_reader_count.load(), 1);
+	EXPECT_EQ(state.violation_count.load(), 0);
+
+	pool.kill();
+}
+
+TEST(Coroutine, SharedMutexReadersAndWriters) {
+	constexpr int target_count = 100;
+
+	thread_pool pool{8};
+
+	co_shared_mutex mutex{};
+	shared_mutex_test_state_t state{};
 
 	for (int i = 0; i < target_count; i++) {
 		if (i % 16 == 15) {
-			pool.queue().emplace_detached(increment_and_co_shared_lock_write_coroutine, &value, &lock_v, &state);
+			pool.queue().emplace(co_shared_mutex_writer_coroutine, &mutex, &state);
 		}
 		else {
-			pool.queue().emplace_detached(increment_and_co_shared_lock_read_coroutine, &value, &lock_v, &state);
+			pool.queue().emplace(co_shared_mutex_reader_coroutine, &mutex, &state);
 		}
 	}
 
-	int t;
-	while ((t = value.load()) < target_count) {
-		value.wait(t);
+	int completed_count;
+	while ((completed_count = state.completed_count.load()) < target_count) {
+		state.completed_count.wait(completed_count);
 	}
 
-	EXPECT_EQ(state.access_count.load(), 0);
-	EXPECT_EQ(state.max_access_count.load(), 1);
-	EXPECT_EQ(state.shared_access_count.load(), 0);
-	EXPECT_GE(state.max_shared_access_count.load(), 1);
+	EXPECT_EQ(state.reader_count.load(), 0);
+	EXPECT_EQ(state.writer_count.load(), 0);
+	EXPECT_EQ(state.max_writer_count.load(), 1);
+	EXPECT_GT(state.max_reader_count.load(), 1);
+	EXPECT_EQ(state.violation_count.load(), 0);
 
 	pool.kill();
-}*/
+}

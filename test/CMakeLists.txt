@@ -10,7 +10,7 @@ set(PROJECT_SOURCES
 set(PROJECT_HEADERS
 	"src/core_tests.h"
 	"src/math_test.h"
-	"src/serialize_test.h"
+	
 	"src/signal_test.h"
 )
 

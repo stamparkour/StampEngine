@@ -3,6 +3,7 @@
 #define STAMP_TASK_STRINGSTREAM_H
 
 #include <stamp/task/stream.h>
+#include <stamp/task/mutex.h>
 #include <string>
 
 namespace stamp::task {
@@ -10,6 +11,7 @@ namespace stamp::task {
 
 	class co_string_stream {
 		std::string data;
+		co_shared_mutex lock;
 	public:
 		co_string_stream() {}
 		co_string_stream(const std::string& init) {

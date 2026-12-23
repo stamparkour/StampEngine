@@ -156,8 +156,8 @@ namespace stamp::serialize {
 		}
 		template<typename T> requires std::is_integral_v<T>
 			stamp::task::coroutine<void> json_deserialize_impl(stamp::task::co_stream_strand& strand, T& val) {
-			static std::regex number_regex{"^[-+]?\d+$"};
-			static std::regex partial_number_regex{"^[-+]?\d*$"};
+			static std::regex number_regex{"^[-+]?\\d+$"};
+			static std::regex partial_number_regex{"^[-+]?\\d*$"};
 			std::array<char, 64> str;
 			char* c = str.data();
 			while (true) {
@@ -171,7 +171,7 @@ namespace stamp::serialize {
 				*c = 0;
 
 				// if is number, move forward one character.
-				if (std::regex_match(str.data(), partial_number_regex) {
+				if (std::regex_match(str.data(), partial_number_regex)) {
 					co_await strand.get_span(nullptr, 1);
 				}
 				// else, undo last char and break
@@ -186,7 +186,7 @@ namespace stamp::serialize {
 			if (len == 0) {
 				throw serialize_error("failed to parse number. no characters matched");
 			}
-			if (!std::regex_match(str.data(), number_regex) {
+			if (!std::regex_match(str.data(), number_regex)) {
 				throw serialize_error("failed to parse number. token is invalid");
 			}
 			// str is guaranteed to be an integer
@@ -196,8 +196,8 @@ namespace stamp::serialize {
 		}
 		template<typename T> requires std::is_floating_point_v<T>
 		stamp::task::coroutine<void> json_deserialize_impl(stamp::task::co_stream_strand& strand, T& val) {
-			static std::regex number_regex{"[-+]?\d+(\\.\\d+)?([eE][-+]?\\d+)?"};
-			static std::regex partial_number_regex{"[-+\\d]?\d*(\\.\\d*)?([eE][-+]?\\d*)?"};
+			static std::regex number_regex{"[-+]?\\d+(\\.\\d+)?([eE][-+]?\\d+)?"};
+			static std::regex partial_number_regex{"[-+\\d]?\\d*(\\.\\d*)?([eE][-+]?\\d*)?"};
 			std::array<char, 64> str;
 			char* c = str.data();
 			while (true) {
@@ -211,7 +211,7 @@ namespace stamp::serialize {
 				*c = 0;
 
 				// if is number, move forward one character.
-				if (std::regex_match(str.data(), partial_number_regex) {
+				if (std::regex_match(str.data(), partial_number_regex)) {
 					co_await strand.get_span(nullptr, 1);
 				}
 				// else, undo last char and break
@@ -226,7 +226,7 @@ namespace stamp::serialize {
 			if (len == 0) {
 				throw serialize_error("failed to parse string. no characters matched");
 			}
-			if (!std::regex_match(str.data(), number_regex) {
+			if (!std::regex_match(str.data(), number_regex)) {
 				throw serialize_error("failed to parse string. token is invalid");
 			}
 			// str is guaranteed to be a json number

@@ -14,7 +14,9 @@ set(STAMP_TASK_HEADERS
 	"include/stamp/task/stream.h"
 	"include/stamp/task/stringstream.h"
 	"include/stamp/task/lock.h"
- "include/stamp/task/stdstream.h")
+	"include/stamp/task/stdstream.h"
+	"include/stamp/task/mutex.h"
+)
 
 # add the library
 add_library(stamp_task INTERFACE ${STAMP_TASK_SOURCES} ${STAMP_TASK_HEADERS})

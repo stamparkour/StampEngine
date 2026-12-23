@@ -15,13 +15,17 @@ namespace stamp::task {
 	* if awaited, then only one thread can access this lock
 	* example:
 	* co_lock my_lock{};
-	* auto l = co_await my_lock.lock();
-	* // my code here.
-	* l.unlock(); // or use deconstructor
+	* {
+	*	auto l = co_await my_lock.lock();
+	*	// my code here.
+	* } // calls unlock here for unlocking l.
 	* co_await; // something else
 	*
-	* you can co_await the lock multiple times, as long as the lock is released beforehand
-
+	* you can co_await the lock multiple times, as long as the lock is released beforehand:
+	* auto l = co_await my_lock.lock();
+	* l.unlock();
+	* co_await l; // locks again
+	* ...
 
 	*/
 	class co_lock {
